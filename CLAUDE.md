@@ -1,7 +1,15 @@
 # CLAUDE.md
 
-Guard rails for working in this repository. How each step works is in the docstring at the top of each script;
-results and decisions of each change are in its pull request description.
+Guard rails for working in this repository. More detail is in two files:
+
+- [docs/architecture.md](docs/architecture.md): how the pipeline works step by step, and the design decisions
+  behind it. Read it before changing a step.
+- [docs/next_steps.md](docs/next_steps.md): open problems and next steps, in order. It is loaded with this file:
+
+@docs/next_steps.md
+
+The docstring at the top of each script explains its step in detail; the results of each change are in its pull
+request description.
 
 ## Goal
 
@@ -51,18 +59,23 @@ ink → header rows and columns give row and column names → one JSON per photo
 
 - **User decisions:** every detected or completed line runs from border to border of the table, so cells are never
   merged. Forms whose rows have no ruled lines are not critical: they should just look clearly wrong in the debug
-  image.
-- **Open problems:** row and column counts are often off by one. Completed lines can land in bands that are wide on
-  purpose (header row, column of names); next is a darkness check along added lines, then filling rows that have
-  no line pixels at all from the row spacing. The gate's thresholds are first guesses until about 40 photos are
-  marked readable or not by hand. There are no true values yet, so the accuracy of the values read isn't measured.
-  About 1.6 s per photo, over budget.
-- On real photos the PP-OCRv5 detector often returns one box per table row, not per cell, so its boxes are only
-  used in the quality gate.
-- `templates/` holds a per-form-version template (line positions and field names); no script uses it yet.
+  image. The other decisions and what was tried and dropped are in `docs/architecture.md`; don't retry those without
+  a new reason.
 - The other scripts in `preprocessing/` (`build_cell_grids`, `channel`, `contrast`, `deblur`, `deskew`,
   `orientation`) are earlier image clean-up experiments, kept as a record. Don't build on them. The current approach
   only uses `table_crop.line_masks()`, `text_boxes.detect_text()` and `denoise.noise()` from the older files.
+
+## Keeping the docs current
+
+In the same change as the code, not later:
+
+- **`docs/next_steps.md`:** remove a step when it is done, and add a new problem when one shows up. Keep the order
+  of what to do next.
+- **`docs/architecture.md`:** update it when a step works differently, a design decision changes or an idea is tried
+  and dropped.
+- **This file and the README:** only when a rule, a command or the setup changes.
+- Numbers of a change (rows and columns right, seconds) go in its pull request description, not in these files:
+  they would go stale.
 
 ## Testing
 

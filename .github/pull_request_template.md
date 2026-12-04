@@ -31,3 +31,8 @@ Write "no measurable change" for changes that don't affect results.
 ## How to test
 
 <!-- The commands to run from the project root, and where the debug output goes. -->
+
+## Docs
+
+- [ ] `docs/next_steps.md` updated (steps done removed, new problems added)
+- [ ] `docs/architecture.md` updated, if a step or a design decision changed

@@ -28,7 +28,10 @@ every position in the JSON is in the photo's pixels.
 | Read | `extract_table.py` | Each cell with ink is cut out along its corners and read by the PP-OCRv5 mobile recognizer. |
 | Names | `extract_table.py` | Top rows and left columns whose cells mostly contain letters are headers; they give every other cell its column and row name. |
 
-The docstring at the top of each script explains its step in more detail.
+More detail and the design decisions behind each step are in
+[docs/architecture.md](docs/architecture.md); what to work on next is in
+[docs/next_steps.md](docs/next_steps.md). The docstring at the top of each
+script explains its step in full.
 
 ## What's in the repo
 
@@ -37,6 +40,7 @@ ocr_experiment/
 ├── extract_table.py     reads the table of each photo into JSON
 ├── preprocessing/       one script per step: grid_lines.py, quality_gate.py, the helpers
 │                        they use (table_crop.py, text_boxes.py, denoise.py) and earlier experiments
+├── docs/                architecture.md (how it works and why), next_steps.md (what to do next)
 ├── templates/           per-form-version templates (line positions, field names); not used yet
 ├── data/                not in git (may contain patient data), except images_selection/
 │   ├── images/          all real form photos
@@ -154,6 +158,7 @@ Example: `feat(table-extraction): add quality gate, grid lines and table-to-json
 - **Description:** GitHub fills it in from
   [.github/pull_request_template.md](.github/pull_request_template.md): Summary,
   What's in it, Results so far (numbers on the test selection, compared with
-  before), Known gaps and next steps, How to test.
+  before), Known gaps and next steps, How to test, and a check that
+  `docs/next_steps.md` and `docs/architecture.md` are up to date.
 - **No patient data** in commits or pull requests: no photos other than the
   shared test selection, no values read from photos, no results.
