@@ -14,7 +14,6 @@ mean over the photos of these numbers, measured on the final image (↑ = higher
 - lines ↑: how much darker the ruled lines are than the paper, in units of paper noise (see contrast.line_contrast()).
 - separ ↑: how well one threshold splits ink from paper: between-class variance / total variance of Otsu's
   threshold, 0 to 1 (1 = only two grey levels, like clean black ink on white paper).
-- uneven ↓: how much the paper level changes across the image (shadows, uneven light), in grey levels.
 - ink: share of the image darker than Otsu's threshold. Not better or worse by itself, but a pipeline with clearly
   less ink than the others has made strokes thinner or lost faint ones (e.g. strong denoising).
 - tilt ↓: the worse of the tilt of the horizontal lines and the lean of the vertical lines, in degrees. Both are
@@ -55,7 +54,6 @@ from preprocessing.deskew import tilt_and_lean
 
 RESULTS_DIR = Path("results/quality")
 STRIP_HEIGHT = 400  # height of each image in the side-by-side strip
-UNEVEN_TILES = 8  # the paper level is compared across an 8 x 8 grid of tiles
 
 # Columns of the printed table and of report.html: (key, header, number format, description shown on hover).
 COLUMNS = [
@@ -85,13 +83,6 @@ COLUMNS = [
         ".2f",
         "Ink/paper separation: how well one threshold (Otsu) splits ink from paper, from 0 to 1. 1 means only two "
         "grey levels, like clean black ink on white paper.",
-    ),
-    (
-        "uneven",
-        "uneven↓",
-        ".1f",
-        "Unevenness: how much the paper level changes across the image (shadows, uneven light), in grey levels. "
-        "Lower is more even. It cannot see differences once the paper is pure white (255), e.g. after sharpening.",
     ),
     (
         "ink",
@@ -134,23 +125,6 @@ def separation(gray: np.ndarray) -> float:
     return float(between / total)
 
 
-def unevenness(gray: np.ndarray) -> float:
-    """Measure how much the paper level changes across the image.
-
-    The paper level of a tile is its 90th percentile, which ignores the ink (ink covers much less than 10% of a
-    tile). Shadows and uneven light make these levels differ between tiles.
-
-    Args:
-        gray: Grayscale image.
-
-    Returns:
-        Standard deviation of the paper level between tiles, in grey levels.
-    """
-    rows = np.array_split(gray, UNEVEN_TILES, axis=0)
-    levels = [np.percentile(tile, 90) for row in rows for tile in np.array_split(row, UNEVEN_TILES, axis=1)]
-    return float(np.std(levels))
-
-
 def measure(image: np.ndarray) -> dict[str, float]:
     """Measure the quality numbers of an image (see the top of this file).
 
@@ -158,7 +132,7 @@ def measure(image: np.ndarray) -> dict[str, float]:
         image: BGR image.
 
     Returns:
-        {"sharpness": ..., "noise": ..., "lines": ..., "separation": ..., "uneven": ..., "ink": ..., "tilt": ...},
+        {"sharpness": ..., "noise": ..., "lines": ..., "separation": ..., "ink": ..., "tilt": ...},
         plus "tilt_h" and "lean_v", the tilt of the horizontal and the lean of the vertical lines.
     """
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -169,7 +143,6 @@ def measure(image: np.ndarray) -> dict[str, float]:
         "noise": round(noise(gray), 2),
         "lines": round(line_contrast(gray), 1),
         "separation": round(separation(gray), 3),
-        "uneven": round(unevenness(gray), 1),
         "ink": round(float((gray <= threshold).mean()), 4),
         "tilt": round(max(abs(tilt_h), abs(lean_v)), 2),
         "tilt_h": round(tilt_h, 2),
@@ -201,7 +174,7 @@ def summarize(records: list[dict]) -> dict[str, float]:
     """
     done = [record for record in records if record["error"] is None]
     summary: dict[str, float] = {"failed": len(records) - len(done)}
-    for key in ["sharpness", "noise", "lines", "separation", "uneven", "ink", "tilt"]:
+    for key in ["sharpness", "noise", "lines", "separation", "ink", "tilt"]:
         if done:
             summary[key] = float(np.mean([record["quality"][key] for record in done]))
     for key in ["cropped", "seconds"]:

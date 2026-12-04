@@ -95,4 +95,6 @@ QUALITY_PIPELINES = {
     "page_deskewshear_flatten": [PAGE_EDGES, ("deskew", {"shear": True}), FLATTEN],
     # Weaker denoise, to keep the thin lines.
     "page_deskew_denoise3_flatten": [PAGE_EDGES, "deskew", ("denoise", {"method": "nlmeans", "strength": 3}), FLATTEN],
+    # Reference with geometry only (no contrast step), to see what flatten adds.
+    "page_deskew": [PAGE_EDGES, "deskew"],
 }

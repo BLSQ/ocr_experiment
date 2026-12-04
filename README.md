@@ -168,7 +168,6 @@ the mean over the photos of (↑ higher is better, ↓ lower is better):
 | `noise↓` | estimated noise, in grey levels |
 | `lines↑` | how much darker the ruled lines are than the paper, in units of paper noise |
 | `separ↑` | how well one threshold splits ink from paper (0 to 1) |
-| `uneven↓` | how much the paper level changes across the image (shadows), in grey levels |
 | `ink` | share of the image that is ink; clearly less than the others means thinner or lost strokes |
 | `tilt↓` | the worse of the horizontal lines' tilt and the vertical lines' lean, in degrees |
 | `cropped↑` | share of photos where the page crop cut out the page |
