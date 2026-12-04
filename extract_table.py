@@ -306,7 +306,7 @@ def main() -> None:
     expected = load_expected(EXPECTED_CSV)
 
     header = f"{'photo':<45}{'gate':>5}{'rows':>6}{'exp':>5}{'cols':>6}{'exp':>5}{'cells':>7}{'text':>6}"
-    print(header + f"{'read':>6}{'conf':>7}{'names':>7}{'seconds':>9}")
+    print(header + f"{'read':>6}{'conf':>7}{'names':>9}{'seconds':>9}")
     totals: list[dict] = []
     for path in photo_paths(args.paths):
         image = cv2.imread(str(path))
@@ -331,7 +331,7 @@ def main() -> None:
         print(
             f"{path.name:<45}{gate:>5}{result.get('n_rows', '-'):>6}{exp_rows if exp_rows is not None else '-':>5}"
             f"{result.get('n_cols', '-'):>6}{exp_cols if exp_cols is not None else '-':>5}{len(cells):>7}"
-            f"{len(with_text):>6}{len(read):>6}{confidence:>7.2f}{f'{len(named)}/{len(values)}':>7}"
+            f"{len(with_text):>6}{len(read):>6}{confidence:>7.2f}{f'{len(named)}/{len(values)}':>9}"
             f"{result['seconds']['total']:>9.2f}"
         )
 
