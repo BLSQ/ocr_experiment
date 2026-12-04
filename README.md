@@ -4,16 +4,20 @@ The goal is an **OCR system that reads photos of paper forms whose values are
 written in a table, usually by hand**. Photos can be blurry or unevenly lit, and
 there are several versions of the form.
 
-The work is done in two steps:
+The system has to run **offline on a phone or in a web browser, and fast**
+(like a phone camera's text feature). So the pipeline only uses plain OpenCV
+calls and small ONNX models, which exist in OpenCV.js / onnxruntime-web and their
+mobile versions.
 
-1. **Segment the table into cells (current step).** Clean up the photo, find the
-   table and split it into separate cells, each with its row, column and pixel
-   box. This is what the preprocessing in this repo does, and the aim now is to
-   find the combination of preprocessing steps that finds the right cells most
-   often.
-2. **Read each cell (later).** Once the segmentation is reliable, compare
-   off-the-shelf pretrained OCR models (e.g. PP-OCR, TrOCR, a digit model) on the
-   cell crops, and keep the one that reads the values best.
+**Current approach** (`extract_table.py`, see "Reading a table into JSON"
+below): don't try to improve the photo. Check that it's good enough to read, find
+the table's grid of ruled lines on the photo as it is, read the cells that
+contain ink, and write one JSON per photo with every cell's position (in photo
+pixels), row and column names and value.
+
+Earlier work tried to clean up the photo first (page crop, deskew, contrast,
+sharpening; see "The preprocessing steps" and "Image quality only"). Those
+scripts stay as a record.
 
 ## What's in the repo
 
@@ -26,6 +30,7 @@ ocr_experiment/
 ├── pipelines.py               combinations of steps to compare
 ├── evaluate_preprocessing.py  runs the combinations and scores them against expected.csv
 ├── evaluate_quality.py        runs the image-quality combinations and saves them side by side
+├── extract_table.py           current approach: reads the table of each photo into JSON
 ├── report.py                  builds the HTML report (run automatically by evaluate_preprocessing.py)
 ├── evaluate.py                for step 2: scores an OCR approach (not in use yet)
 ├── make_demo_data.py          for step 2: draws fake forms to try a reader on
@@ -57,6 +62,68 @@ The photos in `data/` are not in git and have to be shared separately.
 
 Run every command **from the project folder**, so the scripts find `data/` and
 `results/`.
+
+## Reading a table into JSON
+
+```
+photo ─► quality gate ─► grid lines ─► cells ─► ink check ─► read ─► names ─► JSON
+```
+
+Every step works on the photo as it was taken: nothing is straightened,
+cropped or enhanced, and every position in the JSON is in the photo's pixels.
+
+| Step | Where | What it does |
+|---|---|---|
+| Quality gate | `preprocessing/quality_gate.py` | Measures sharpness, noise, the number of ruled lines and what the PP-OCRv5 text detector finds. Pass, or fail with the reasons (e.g. "blurry"). |
+| Grid lines, cells | `preprocessing/grid_lines.py` | Finds faint lines too, and grows each ruled line from its longest piece, so every line keeps its own slope and a tilted or skewed table (one corner closer to the camera) still works. The table is made of the lines drawn through at least 2 lines of the other direction, which leaves out header text that lines up like a dashed line. A faint line left out of the table is added back (drawn in blue in the debug image) if it lies between two table lines, follows them and sits in a band at least 1.5× wider than usual. Every line runs from border to border of the table, so each cell is a 4-corner shape where the lines cross; cells are never merged (a header over several columns is split into one cell per column). Rows with no lines between them (marked only by their text) are not found. |
+| Ink check | `extract_table.py` | A cell holds text if enough of its inside (away from its lines) is dark. Empty cells are not read. |
+| Read | `extract_table.py` | Each cell with ink is cut out along its corners, enlarged to 48 px tall and read by the PP-OCRv5 mobile recognizer (ONNX). |
+| Names | `extract_table.py` | Top rows and left columns whose cells mostly contain letters are headers; they give every other cell its column and row name. |
+
+```
+python extract_table.py data/images_selection
+python preprocessing/quality_gate.py data/images_selection
+python preprocessing/grid_lines.py data/images_selection
+```
+
+`extract_table.py` prints one line per photo (gate, rows and columns found vs
+`expected.csv`, cells with text, cells read, mean confidence, seconds) and
+saves `results/extract_table/<photo>.json`:
+
+```json
+{
+  "photo": "data/images_selection/xxx.png",
+  "quality": {"ok": true, "reasons": [], "sharpness": 2100.0, "noise": 3.1, "lines": 30, "text_boxes": 84, "text_score": 0.69},
+  "n_rows": 11, "n_cols": 13,
+  "row_lines": [[[12, 40], [380, 30]]], "col_lines": [[[15, 42], [20, 300]]],
+  "cells": [
+    {"id": 20, "row": 3, "col": 5,
+     "corners": [[110, 95], [140, 94], [141, 120], [111, 121]], "box": [110, 94, 141, 121],
+     "row_name": "0-11 months", "col_name": "Tested", "header": false,
+     "has_text": true, "ink": 0.12, "value": "12", "confidence": 0.91, "flags": []}
+  ],
+  "seconds": {"detector": 0.42, "gate": 0.01, "grid": 0.04, "ink": 0.01, "read": 0.4, "names": 0.0, "total": 0.88}
+}
+```
+
+`corners` are top-left, top-right, bottom-right, bottom-left. `row_lines` and
+`col_lines` are given by their two ends on the table's borders. A photo that fails
+the gate only gets `quality` and `seconds`. Debug images (the photo with cells,
+text boxes and values drawn) go to `results/debug_extract_table/`.
+
+**Setting the gate's thresholds.** The thresholds in `quality_gate.py` are first
+guesses. To set them from real photos:
+
+1. `python preprocessing/quality_gate.py data/images --random 500 --quiet --sample 40`
+   measures 500 photos picked at random (the same 500 every run; about 3
+   minutes) and writes `results/debug_check_quality/to_label.csv`: 40 of them
+   spread from the lowest to the highest text score.
+2. Look at those photos and fill in `readable` with 1 or 0.
+3. `python preprocessing/quality_gate.py data/images --random 500 --quiet --labels <that csv>`
+   prints, for each measure, the threshold that best separates the two groups.
+
+Debug output of each new function goes to `results/debug_<function name>/`
+(e.g. `results/debug_check_quality/`, `results/debug_find_grid/`).
 
 ## The preprocessing steps
 

@@ -24,13 +24,15 @@ import numpy as np
 MAX_CORNER_TILT = 10  # degrees; a table outline tilted more than this (after deskew) is not trusted
 
 
-def line_masks(gray: np.ndarray, bridge: int = 0) -> tuple[np.ndarray, np.ndarray]:
+def line_masks(gray: np.ndarray, bridge: int = 0, offset: int = 10) -> tuple[np.ndarray, np.ndarray]:
     """Find the long horizontal and vertical lines of an image.
 
     Args:
         gray: Grayscale image, roughly upright.
         bridge: Gaps up to this many pixels along a line are closed before the long-stroke test, so broken or
             faint lines are kept. 0 closes nothing.
+        offset: How many grey levels darker than its surroundings a pixel must be to count as ink. Lower keeps
+            fainter lines, but also more noise and text.
 
     Returns:
         Two binary masks (255 = line): horizontal lines and vertical lines.
@@ -38,7 +40,7 @@ def line_masks(gray: np.ndarray, bridge: int = 0) -> tuple[np.ndarray, np.ndarra
     h, w = gray.shape
     # Ink becomes white on black. The neighbourhood size follows the image size.
     block = max(15, min(h, w) // 50) | 1
-    binary = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, block, 10)
+    binary = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, block, offset)
     binary_h, binary_v = binary, binary
     if bridge:
         binary_h = cv2.morphologyEx(binary, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (bridge, 1)))

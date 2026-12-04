@@ -9,9 +9,22 @@ forms filled in by hand**. Photos can be blurry, layouts differ between form
 versions, and handwriting can be hard to read even for a person.
 
 The work is **trying several OCR approaches and comparing how accurate they
-are** on the same photos. How and where the result will be used (device, app,
-integrations) is **not decided**. Don't assume a deployment target or a
-destination system for the extracted data.
+are** on the same photos. The destination system for the extracted data is not
+decided, so don't assume one.
+
+### Constraint: fast, on-device (web client or phone)
+
+The result must run like a phone camera's text feature: **offline, on the
+device, in a web client or a phone app, and fast** (aim for about 1 s per photo
+on a laptop CPU, as a stand-in for a mid-range phone). Python is only for
+prototyping, so everything in the pipeline must have a direct equivalent there:
+
+- Image steps: plain OpenCV calls and numpy only (they exist in OpenCV.js and
+  OpenCV for Android/iOS). No scikit-image or SciPy in the pipeline.
+- Models: small ONNX models only (PP-OCRv5 mobile detector/recognizer, a tiny
+  digit CNN), runnable in onnxruntime-web and onnxruntime-mobile. Large models
+  (TrOCR, Florence-2) are out unless quantized to a comparable size.
+- No server or cloud calls at run time. Record seconds per step.
 
 ### Keep it simple
 
@@ -45,6 +58,41 @@ complicated. Don't reintroduce that kind of structure:
 - The forms are ruled tables with some merged cells and text outside the
   table to ignore. There are at least 3 form versions; per-version templates
   (grid + field name per cell) are a planned next step.
+- **Current approach (branch `feat/table_extraction_approach`):** no image
+  enhancement. `extract_table.py` runs, on the photo as it was taken: quality
+  gate (`quality_gate.py`, pass/fail with reasons) → grid of fitted lines with
+  4-corner cells (`grid_lines.py`) → ink check per cell → PP-OCRv5 mobile
+  recognizer on cells with ink → header rows/columns give row and column names
+  → one JSON per photo, all positions in original photo pixels. The quality
+  pipelines (`pipelines.py` `QUALITY_PIPELINES`, `evaluate_quality.py`) and the
+  old straighten-and-crop chain stay as a record and are no longer developed.
+  - The gate's thresholds are first guesses until about 40 photos are marked
+    readable/not by hand (`quality_gate.py data/images --random 500 --sample 40`, then
+    `--labels`).
+  - On real photos the PP-OCRv5 detector often returns one box per table row,
+    not per cell, so its boxes can't be assigned to cells or used to remove
+    text-like line pieces. It is used only in the quality gate.
+  - Grid (`find_grid`): `line_masks(offset=3)` so faint lines are kept → each
+    line grows from its longest piece (own slope, so perspective works) →
+    table = lines drawn through ≥ 2 lines of the other direction (this drops
+    header text that lines up like a dashed line) → ≥ 30% coverage. On the 12
+    selection photos: rows right 5/12, columns right 0/12, off by 1.6 rows and
+    2.9 columns on average (the first version: 2/12, 2/12, 3.5, 3.5). Remaining:
+    many ±1 errors, faint lines in the far part of skewed photos, and forms
+    whose rows have no lines (the user decided this case is not critical).
+  - Completion (`complete_lines`, part 1): a left-out line between two table
+    lines that follows them, runs along ≥ 10% of the table, crosses ≥ 1 line
+    and sits in a band ≥ 1.5× the usual width is added back. Net effect on the
+    12 photos is zero (rows 4/12, off 1.6/2.9): it fixes G932U rows (−5 → 0)
+    but adds wrong lines in wide-on-purpose bands (taller header row, wide
+    names column, the gap left by a stray line below the table). Next: a
+    darkness check along the added line, then part 2 (fill rows that have no
+    line pixels at all, from the spacing).
+  - User decision: every detected or completed line runs from border to border
+    of the table, so cells are never merged (no row/col spans in the JSON).
+  - Synthetic look-alikes of these problems (faint lines, perspective, rows
+    without lines) are drawn in the scratchpad to test without opening real
+    photos.
 
 ## Project structure
 
@@ -60,13 +108,15 @@ pipelines.py            combinations of preprocessing steps (PIPELINES and QUALI
 evaluate_preprocessing.py  runs and scores the combinations in pipelines.py
 evaluate_quality.py     runs QUALITY_PIPELINES (image quality only, no grid), saves side-by-side strips
 evaluate.py             scores one approach, saves JSON to results/
-try_ppocr_whole_page.py first try at reading a whole page with PP-OCRv5
+extract_table.py        current approach: gate → grid → ink → read → names → JSON per photo
 make_demo_data.py       creates demo forms to try things before real photos
 results/                gitignored
   <approach>_<timestamp>.json
   preprocessing/        <pipeline>_<timestamp>.json from evaluate_preprocessing.py
   quality/<timestamp>/  strips, images and summary.json from evaluate_quality.py
-  debug_<step>/         outputs of preprocessing/<step>.py
+  debug_<step>/         outputs of the older preprocessing/<step>.py scripts
+  debug_<function>/     outputs of newer functions, e.g. debug_check_quality/, debug_find_grid/
+  extract_table/        one JSON per photo from extract_table.py
 ```
 
 ## Preprocessing test scripts
@@ -74,8 +124,11 @@ results/                gitignored
 - Each `preprocessing/<step>.py` takes one or more image paths on the
   command line (e.g. `data/images_selection/*.png`), prints a short table of
   numbers per image, and saves debug images (and JSON where useful) to
-  **`results/debug_<step>/`**. Keep new step scripts to that pattern; the user
-  moved all debug output from `data/` to `results/`.
+  `results/`; the user moved all debug output from `data/` to `results/`.
+- **Debug folder naming rule:** a new function that saves debug output saves it
+  to **`results/debug_<function name>/`** (e.g. `check_quality()` →
+  `results/debug_check_quality/`, `find_grid()` → `results/debug_find_grid/`).
+  Older scripts keep their `debug_<step>/` folders.
 - Steps chain through files: orientation reads the originals, table crop reads
   `results/debug_orientation/*_upright.png`, cells read
   `results/debug_table/*_table.png`.
@@ -192,6 +245,12 @@ Candidates are listed as dependency groups in `pyproject.toml` (`core`, `onnx`,
     always pass all three.
   - Text crops taller than 1.5× their width are rotated 90° before reading,
     so sideways text can still get fair confidence scores.
+  - The recognizer pads every crop to 320 px wide (about 38 ms per crop).
+    `extract_table.py` runs the recognizer's ONNX file directly with
+    onnxruntime at the crop's own width (7–14 ms per cell). The character list
+    is in the model's metadata (`character`).
+  - The detector enlarges the short side to at least 736 px
+    (`limit_type: min`), so it takes about 0.4 s on a 512 px photo.
 - Run scripts from the project root (`python evaluate.py ...`), so
   `approaches/` and the relative `data/` and `results/` paths resolve.
 - **Checks:** `ruff check .` and `ruff format .`
